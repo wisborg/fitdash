@@ -39,6 +39,15 @@ type FlightOptions struct {
 	// overview to follow the activity at the start, and to go back up at
 	// the end; at most a third of the video each.
 	Swoop time.Duration
+	// Altitudes, when set, are those of an activity in the air -- an
+	// aircraft, drawn at its altitude rather than on the ground under it --
+	// and a distance chosen for the frame is then never so close that it
+	// is out of the picture above the point followed; see AloftDistance.
+	// A Distance given is kept.
+	Altitudes *Altitudes
+	// Exaggeration is how many times heights are drawn, the ground's and
+	// the altitudes'; 0 is 1.
+	Exaggeration float64
 	// Lead and Tail are frames at the start and the end held on the
 	// overview, before the swoop down and after the swoop up: a timeline's
 	// holds (panel.Timeline.Holds), where a full-frame flyover shows its
@@ -126,6 +135,9 @@ func Flight(fixes []Point, frames int, at func(i int) time.Time, overview perspe
 		fillGaps(height)
 		height = movingAverage(height, frameCount(o.Rise)/2)
 	}
+	if o.Altitudes != nil && o.Distance <= 0 {
+		aloft(distance, height, known, at, frameCount(o.Steady)/2, o)
+	}
 
 	cams := make([]perspective.Camera, frames)
 	for i := range frames {
@@ -162,6 +174,41 @@ func Flight(fixes []Point, frames int, at func(i int) time.Time, overview perspe
 		cams[i] = overview
 	}
 	return cams
+}
+
+// aloft keeps an activity in the air in the picture: each frame's distance
+// at least AloftDistance for how far above the point followed -- at height,
+// where known -- the activity is, steadied over steady frames either side
+// as the position is; with SteadyDistance, the one distance at least the
+// furthest of them.
+func aloft(distance, height []float64, known bool, at func(i int) time.Time, steady int, o FlightOptions) {
+	alt := make([]float64, len(distance))
+	for i := range alt {
+		alt[i] = o.Altitudes.At(at(i))
+	}
+	alt = movingAverage(alt, steady)
+	ex := o.Exaggeration
+	if ex == 0 {
+		ex = 1
+	}
+	least := make([]float64, len(distance))
+	for i := range least {
+		above := alt[i]
+		if known {
+			above -= height[i]
+		}
+		least[i] = math.Min(AutoDistanceMax, AloftDistance(above*ex, o.Pitch, o.FOV))
+	}
+	if o.SteadyDistance {
+		d := slices.Max(least)
+		for i := range distance {
+			distance[i] = math.Max(distance[i], d)
+		}
+		return
+	}
+	for i := range distance {
+		distance[i] = math.Max(distance[i], least[i])
+	}
 }
 
 // The camera's distance when it is chosen: so that the ground under it moves

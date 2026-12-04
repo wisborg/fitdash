@@ -25,6 +25,11 @@ import (
 type Point struct {
 	Lat, Lon float64
 	Time     time.Time
+	// Elevation is the height the fix was recorded at, in metres above sea
+	// level, when HasElevation: a runner's is the ground's, an aircraft's
+	// its altitude.
+	Elevation    float64
+	HasElevation bool
 }
 
 // DefaultMaxPoints caps how many points are DRAWN.
@@ -72,7 +77,7 @@ func FromTrack(track *fitactivity.Track, maxPoints int) []Point {
 		if !s.HasGPS {
 			continue
 		}
-		fixes = append(fixes, Point{Lat: s.Lat, Lon: s.Lon, Time: s.Time})
+		fixes = append(fixes, Point{Lat: s.Lat, Lon: s.Lon, Time: s.Time, Elevation: s.Elevation, HasElevation: s.HasElevation})
 	}
 	if len(fixes) <= maxPoints {
 		return fixes

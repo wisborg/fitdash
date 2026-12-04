@@ -41,6 +41,12 @@ type Route3D struct {
 	// video rather than one for each frame; see route.FlightOptions.
 	SteadyDistance bool
 	Rise           time.Duration
+	// Aloft is a flyover of an activity in the air -- a flight, as the
+	// command decides it -- drawn at the altitudes its fixes were recorded
+	// at, above the ground rather than on it, the camera following from far
+	// enough back to keep it in the picture. Without altitudes it is drawn
+	// on the ground, as any other.
+	Aloft bool
 	// PinRoom frames the whole route's view -- the 3d picture, and a
 	// flyover's overview -- with room above the route for the start and
 	// finish pins, which stand up from their places: set when the ends are
@@ -108,7 +114,11 @@ type route3DPainter struct {
 	pts, all []route.Point
 	xs, ys   []float64
 	in, seen []bool
-	maxGap   time.Duration // the track's gap tolerance, for the position
+	// edges, where set, are where each segment from a point in the picture
+	// to one not in it leaves the picture, for the line to run to the edge
+	// rather than stop short of it; see flyoverPainter.edge.
+	edges  []routeEdge
+	maxGap time.Duration // the track's gap tolerance, for the position
 
 	outlineW, coveredW, dotR float64
 	marks                    []routeMark
@@ -305,9 +315,36 @@ func (p *route3DPainter) stroke(c *Canvas, i0, i1 int, width float64, col color.
 			c.Polyline(p.xs[i:j+1], p.ys[i:j+1], width, Fade(col, alpha))
 		case 1:
 			c.Polyline(p.xs[i:j+1], p.ys[i:j+1], width, Fade(col, alpha*hiddenAlpha))
+		case 0:
+			for k := i; k < j && p.edges != nil; k++ {
+				p.strokeToEdge(c, k, width, col, alpha)
+			}
 		}
 		i = j
 	}
+}
+
+// routeEdge is where a segment leaves the picture, when ok.
+type routeEdge struct {
+	x, y float64
+	ok   bool
+}
+
+// strokeToEdge draws segment k from its end in the picture to where it
+// leaves it, as the segment would be drawn were both ends in.
+func (p *route3DPainter) strokeToEdge(c *Canvas, k int, width float64, col color.Color, alpha float64) {
+	e := p.edges[k]
+	if !e.ok {
+		return
+	}
+	from := k
+	if !p.in[k] {
+		from = k + 1
+	}
+	if !p.seen[from] {
+		alpha *= hiddenAlpha
+	}
+	c.Polyline([]float64{p.xs[from], e.x}, []float64{p.ys[from], e.y}, width, Fade(col, alpha))
 }
 
 // compass is a bearing as the nearest of eight compass points.

@@ -48,15 +48,29 @@ func (r Route3D) Flight(fixes, drawn []route.Point, tl Timeline, aspect float64,
 	if ground == nil {
 		ground = func(osm.Coord) (float64, bool) { return 0, false }
 	}
-	cams := route.Flight(fixes, tl.Frames(), tl.At, overview, ground, route.FlightOptions{
+	o := route.FlightOptions{
 		Distance: r.Distance, SteadyDistance: r.SteadyDistance, Pitch: r.Pitch, FOV: r.FOV, FPS: tl.FPS(),
 		Steady: flyoverSteady, Turn: flyoverTurn, Rise: r.Rise, Swoop: flyoverSwoop,
-		Lead: lead, Tail: tail,
-	})
+		Exaggeration: r.Exaggeration, Lead: lead, Tail: tail,
+	}
+	if alts, ok := r.altitudes(fixes); ok {
+		o.Altitudes = &alts
+	}
+	cams := route.Flight(fixes, tl.Frames(), tl.At, overview, ground, o)
 	if cams == nil {
 		return nil, fmt.Errorf("the route has too few positions to fly over")
 	}
 	return cams, nil
+}
+
+// altitudes are the heights an activity in the air is drawn at, read from
+// its fixes; false when it is not in the air (Aloft) or no fix has one,
+// and it is drawn on the ground.
+func (r Route3D) altitudes(fixes []route.Point) (route.Altitudes, bool) {
+	if !r.Aloft {
+		return route.Altitudes{}, false
+	}
+	return route.NewAltitudes(fixes)
 }
 
 // FlightGround is the ground every camera of a flight sees in a picture of
@@ -93,6 +107,11 @@ type flyoverPainter struct {
 	flight tilemap.FlightMap
 	air    perspective.Options
 	pts    []route.Point // drawn
+	// alts, for an activity in the air (Route3D.Aloft), are the altitudes
+	// it is drawn at, and ptsH the height of each drawn point; nil for one
+	// drawn on the ground.
+	alts   *route.Altitudes
+	ptsH   []float64
 	all    []route.Point // every fix, for the position
 	maxGap time.Duration // the track's gap tolerance, for the position
 	marks  []routeMark
@@ -145,6 +164,13 @@ func prepareFlyover(ctx *Context, box Box) (_ *flyoverPainter, why string, ok bo
 	if p.cams, err = ctx.Route3D.Flight(p.all, p.pts, ctx.Timeline, aspect, p.flight.Ground); err != nil {
 		return nil, err.Error(), false
 	}
+	if alts, ok := ctx.Route3D.altitudes(p.all); ok {
+		p.alts = &alts
+		p.ptsH = make([]float64, len(p.pts))
+		for i, pt := range p.pts {
+			p.ptsH[i] = p.height(pt)
+		}
+	}
 	air := ctx.Route3D.Air
 	p.air = perspective.Options{Width: int(math.Ceil(box.W)), Height: int(math.Ceil(box.H)), Sky: air, Horizon: air, Haze: air}
 
@@ -191,18 +217,28 @@ func prepareFlyover(ctx *Context, box Box) (_ *flyoverPainter, why string, ok bo
 		follow = "from " + formatFollow(near) + " to " + formatFollow(far)
 	}
 	p.mapNote = fmt.Sprintf("flown over in 3d, following %s, %g° down", follow, ctx.Route3D.Pitch)
+	high := ""
+	if p.alts != nil {
+		high = ", and far enough back to keep the aircraft in the picture"
+	}
 	switch {
 	case ctx.Route3D.Distance > 0:
 	case ctx.Route3D.SteadyDistance:
-		p.mapNote += " (one distance, chosen for how fast the ground moves)"
+		p.mapNote += " (one distance, chosen for how fast the ground moves" + high + ")"
 	default:
-		p.mapNote += " (the distance chosen in each frame for how fast the ground moves there)"
+		p.mapNote += " (the distance chosen in each frame for how fast the ground moves there" + high + ")"
 	}
 	if ctx.Route3D.Rise > 0 {
 		p.mapNote += fmt.Sprintf(", gliding over the ground's rises over %s", ctx.Route3D.Rise)
 	}
 	if ctx.Route3D.Exaggeration != 1 {
 		p.mapNote += fmt.Sprintf(", hills %g times their height", ctx.Route3D.Exaggeration)
+	}
+	if p.alts != nil {
+		p.mapNote += ", the aircraft at the altitude it reported"
+		if above := p.aboveThePicture(*ctx.Route3D, ctx.Timeline); above > 0 {
+			p.mapNote += fmt.Sprintf(" -- above the picture in %.0f%% of the frames, followed from %s; a greater --route-distance, or auto, keeps it in", 100*above, formatFollow(ctx.Route3D.Distance))
+		}
 	}
 	if p.flight.Leveled() {
 		p.mapNote += "; the ground is drawn level: there is no elevation for it"
@@ -259,9 +295,19 @@ func (p *flyoverPainter) Dynamic(c *Canvas, f Frame) {
 	xs, ys := make([]float64, n), make([]float64, n)
 	in, seen := make([]bool, n), make([]bool, n)
 	for i, pt := range p.pts {
+		if p.ptsH != nil {
+			xs[i], ys[i], in[i], seen[i] = p.placeAt(pic, pt, p.ptsH[i])
+			continue
+		}
 		xs[i], ys[i], in[i], seen[i] = p.place(pic, pt)
 	}
-	s := route3DPainter{xs: xs, ys: ys, in: in, seen: seen}
+	edges := make([]routeEdge, n)
+	for i := 0; i+1 < n; i++ {
+		if in[i] != in[i+1] {
+			edges[i] = p.edge(pic, i)
+		}
+	}
+	s := route3DPainter{xs: xs, ys: ys, in: in, seen: seen, edges: edges}
 	s.stroke(c, 0, n-1, p.outlineW, routeInks(p.inks, true, c.Theme).Dim, 1)
 	pos, havePos := route.PositionAt(p.all, f.At, p.maxGap)
 	if drawn := route.IndexAt(p.pts, f.At); drawn >= 0 {
@@ -295,6 +341,7 @@ func (p *flyoverPainter) Dynamic(c *Canvas, f Frame) {
 	})
 	if havePos {
 		if x, y, in, seen := p.place(pic, pos); in {
+			p.plumb(c, pic, pos, x, y)
 			alpha := 1.0
 			if !seen {
 				alpha = hiddenAlpha
@@ -312,8 +359,12 @@ func (p *flyoverPainter) Dynamic(c *Canvas, f Frame) {
 }
 
 // place is where pt is drawn in the frame through pic's camera, whether it
-// is in the picture at all, and whether it is seen there.
+// is in the picture at all, and whether it is seen there: on the ground, or
+// at its height for an activity in the air.
 func (p *flyoverPainter) place(pic *perspective.Picture, pt route.Point) (x, y float64, in, seen bool) {
+	if p.alts != nil {
+		return p.placeAt(pic, pt, p.height(pt))
+	}
 	co := osm.Coord{Lat: pt.Lat, Lon: pt.Lon}
 	x, y, in = pic.Project(co)
 	if !in {
@@ -321,6 +372,126 @@ func (p *flyoverPainter) place(pic *perspective.Picture, pt route.Point) (x, y f
 	}
 	_, _, seen = pic.Locate(co)
 	return x + p.box.X, y + p.box.Y, true, seen
+}
+
+// plumbAlpha is how strongly the line from an aircraft down to the ground
+// under it is drawn: enough to be read, not so much as to be taken for
+// the route.
+const plumbAlpha = 0.6
+
+// plumb draws, for an activity in the air drawn at (x, y), a line straight
+// down from it to the ground under it at pos, so that it is seen to be
+// above the ground rather than further along it: in a picture looking
+// down at the ground, something high over a place and something on the
+// ground beyond it are drawn at the same point. Under the position mark,
+// which covers its top.
+func (p *flyoverPainter) plumb(c *Canvas, pic *perspective.Picture, pos route.Point, x, y float64) {
+	if p.alts == nil {
+		return
+	}
+	gx, gy, in := pic.Project(osm.Coord{Lat: pos.Lat, Lon: pos.Lon})
+	if !in {
+		return
+	}
+	gx, gy = gx+p.box.X, gy+p.box.Y
+	if math.Hypot(gx-x, gy-y) < p.dotR {
+		return
+	}
+	c.Polyline([]float64{x, gx}, []float64{y, gy}, p.outlineW, Fade(routeInks(p.inks, true, c.Theme).Foreground, plumbAlpha))
+}
+
+// edgeSteps is how many times edge halves a segment: a twelfth halving
+// of a segment the height of a picture is under a pixel of it.
+const edgeSteps = 12
+
+// edge is where drawn segment i, one end in the picture and the other not,
+// leaves the picture: found by halving it, each point between placed as
+// the ends are -- on the ground, or at the height between theirs. The
+// points are thinned for the outline, and near the camera one segment can
+// span half the picture; drawn only between points in it, the line
+// stopped in mid-picture, well short of the edge it runs out over.
+func (p *flyoverPainter) edge(pic *perspective.Picture, i int) routeEdge {
+	a, b := p.pts[i], p.pts[i+1]
+	ha, hb := 0.0, 0.0
+	if p.ptsH != nil {
+		ha, hb = p.ptsH[i], p.ptsH[i+1]
+	}
+	at := func(f float64) (x, y float64, in bool) {
+		pt := route.Point{Lat: a.Lat + (b.Lat-a.Lat)*f, Lon: a.Lon + (b.Lon-a.Lon)*f}
+		if p.ptsH != nil {
+			x, y, in, _ = p.placeAt(pic, pt, ha+(hb-ha)*f)
+			return x, y, in
+		}
+		co := osm.Coord{Lat: pt.Lat, Lon: pt.Lon}
+		if x, y, in = pic.Project(co); in {
+			x, y = x+p.box.X, y+p.box.Y
+		}
+		return x, y, in
+	}
+	// lo is in the picture, hi not; from b's end when it is b that is in.
+	lo, hi := 0.0, 1.0
+	if _, _, in := at(0); !in {
+		lo, hi = 1, 0
+	}
+	var e routeEdge
+	for range edgeSteps {
+		mid := (lo + hi) / 2
+		if x, y, in := at(mid); in {
+			lo, e = mid, routeEdge{x: x, y: y, ok: true}
+		} else {
+			hi = mid
+		}
+	}
+	return e
+}
+
+// placeAt is place for pt h metres above sea level.
+func (p *flyoverPainter) placeAt(pic *perspective.Picture, pt route.Point, h float64) (x, y float64, in, seen bool) {
+	co := osm.Coord{Lat: pt.Lat, Lon: pt.Lon}
+	x, y, in = pic.ProjectAt(co, h)
+	if !in {
+		return 0, 0, false, false
+	}
+	_, _, seen = pic.LocateAt(co, h)
+	return x + p.box.X, y + p.box.Y, true, seen
+}
+
+// aboveThePicture is the share of the frames following the activity in
+// the air in which it is too high above the point followed to be in the
+// picture: none when the distance is chosen, which keeps it in. A distance
+// given is kept, and this says what it cost.
+func (p *flyoverPainter) aboveThePicture(r Route3D, tl Timeline) float64 {
+	if r.Distance <= 0 || len(p.cams) == 0 {
+		return 0
+	}
+	ex := r.Exaggeration
+	if ex == 0 {
+		ex = 1
+	}
+	out := 0
+	for i, c := range p.cams {
+		h := p.alts.At(tl.At(i))
+		if c.HasTargetHeight {
+			h -= c.TargetHeight
+		}
+		if route.AboveThePicture(h*ex, c) {
+			out++
+		}
+	}
+	return float64(out) / float64(len(p.cams))
+}
+
+// height is how high an activity in the air is drawn at pt: its altitude
+// then, and never below the ground there. A flight tracker reports an
+// aircraft on the ground at 0 wherever the airport is, and its altitude
+// is the barometer's, which can read a little low on the way down; the
+// ground is the floor of both.
+func (p *flyoverPainter) height(pt route.Point) float64 {
+	h := p.alts.At(pt.Time)
+	if g, ok := p.flight.Ground(osm.Coord{Lat: pt.Lat, Lon: pt.Lon}); ok && g > h {
+		h = g
+	}
+	return h
 }
 
 // formatFollow is a distance followed from: metres under a kilometre, a

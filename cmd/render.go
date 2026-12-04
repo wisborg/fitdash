@@ -335,8 +335,9 @@ func bindRenderFlags(c *cobra.Command) {
 			"\"auto\" (default) chooses it in each frame from how fast the ground moves in the video there, so that "+
 			"it passes at about the same pace whatever the activity and the speed-up -- about 800 m for a run squeezed "+
 			"into a minute, a few hundred kilometres for a flight at cruise, closer on the runway -- changing no faster "+
-			"than doubling in two seconds, and closer over a stretch a --highlight slows; \"steady\" chooses one "+
-			"distance the same way for the whole video")
+			"than doubling in two seconds, and closer over a stretch a --highlight slows; a flight, drawn at its "+
+			"altitude, is followed from far enough back to keep the aircraft in the picture where it flies high "+
+			"above the ground; \"steady\" chooses one distance the same way for the whole video")
 	f.StringVar(&renderOpts.airports, "airports", airportsAuto,
 		"what to do with a flight's airports: \"on\" finds them -- a track that held 400 km/h for five minutes is a "+
 			"flight, and a journey of several, merged or not, has a stopover between each -- leaves out the time the "+
@@ -682,6 +683,7 @@ func runRender(cmd *cobra.Command, args []string) error {
 	if route3D != nil {
 		route3D.Air = rgbaOf(theme.Background)
 		route3D.PinRoom = routeEnds == panel.EndsPin
+		route3D.Aloft = flight
 		if route3D.Flyover {
 			// The ground the flight sees, for the offers to fetch, from the
 			// panel's own planning; see offerBounds. A route that cannot be
