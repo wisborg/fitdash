@@ -17,12 +17,14 @@ import (
 type Altitudes struct {
 	t []time.Time
 	h []float64
+	w time.Duration
 }
 
-// NewAltitudes reads the altitudes of fixes, in time order; false when
-// none of them has one.
-func NewAltitudes(fixes []Point) (Altitudes, bool) {
-	var a Altitudes
+// NewAltitudes reads the altitudes of fixes, in time order, to be averaged
+// over w either side of the moment read (0 for none; see TrackerSteady);
+// false when none of them has one.
+func NewAltitudes(fixes []Point, w time.Duration) (Altitudes, bool) {
+	a := Altitudes{w: w}
 	for _, f := range fixes {
 		if f.HasElevation {
 			a.t, a.h = append(a.t, f.Time), append(a.h, f.Elevation)
@@ -32,8 +34,13 @@ func NewAltitudes(fixes []Point) (Altitudes, bool) {
 }
 
 // At is the altitude at t: on the straight line between the fixes with
-// one either side of it, the first's before them all and the last's after.
+// one either side of it, the first's before them all and the last's after,
+// averaged over the window either side.
 func (a Altitudes) At(t time.Time) float64 {
+	if a.w > 0 {
+		h, _ := windowMean(a.t, func(i int) (float64, float64) { return a.h[i], 0 }, t.Add(-a.w), t.Add(a.w), 0)
+		return h
+	}
 	i := sort.Search(len(a.t), func(i int) bool { return a.t[i].After(t) })
 	switch {
 	case i == 0:

@@ -20,7 +20,7 @@ func at(t int, alt float64, has bool) Point {
 // one is passed over, not read as sea level; before the first and after
 // the last it holds.
 func TestAltitudesReadBetweenTheFixesThatHaveOne(t *testing.T) {
-	a, ok := NewAltitudes([]Point{at(0, 1000, true), at(10, 0, false), at(20, 3000, true)})
+	a, ok := NewAltitudes([]Point{at(0, 1000, true), at(10, 0, false), at(20, 3000, true)}, 0)
 	if !ok {
 		t.Fatal("no altitudes from fixes that have them")
 	}
@@ -32,7 +32,7 @@ func TestAltitudesReadBetweenTheFixesThatHaveOne(t *testing.T) {
 			t.Errorf("at %d s: %g, want %g", c.t, got, c.want)
 		}
 	}
-	if _, ok := NewAltitudes([]Point{at(0, 0, false), at(10, 0, false)}); ok {
+	if _, ok := NewAltitudes([]Point{at(0, 0, false), at(10, 0, false)}, 0); ok {
 		t.Error("altitudes from fixes that have none")
 	}
 }
@@ -71,7 +71,7 @@ func aloftRoute(alt float64) ([]Point, *Altitudes) {
 	for i := range pts {
 		pts[i].Elevation, pts[i].HasElevation = alt, true
 	}
-	a, _ := NewAltitudes(pts)
+	a, _ := NewAltitudes(pts, 0)
 	return pts, &a
 }
 

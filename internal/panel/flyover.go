@@ -70,7 +70,7 @@ func (r Route3D) altitudes(fixes []route.Point) (route.Altitudes, bool) {
 	if !r.Aloft {
 		return route.Altitudes{}, false
 	}
-	return route.NewAltitudes(fixes)
+	return route.NewAltitudes(fixes, route.TrackerSteady)
 }
 
 // FlightGround is the ground every camera of a flight sees in a picture of
@@ -309,7 +309,7 @@ func (p *flyoverPainter) Dynamic(c *Canvas, f Frame) {
 	}
 	s := route3DPainter{xs: xs, ys: ys, in: in, seen: seen, edges: edges}
 	s.stroke(c, 0, n-1, p.outlineW, routeInks(p.inks, true, c.Theme).Dim, 1)
-	pos, havePos := route.PositionAt(p.all, f.At, p.maxGap)
+	pos, havePos := p.position(f.At)
 	if drawn := route.IndexAt(p.pts, f.At); drawn >= 0 {
 		ink := routeInks(p.inks, true, c.Theme).Foreground
 		if drawn >= 1 {
@@ -443,6 +443,16 @@ func (p *flyoverPainter) edge(pic *perspective.Picture, i int) routeEdge {
 		}
 	}
 	return e
+}
+
+// position is where the activity is drawn at at: where it was, and for an
+// activity in the air, averaged over the reports either side, as its
+// altitude is (see route.TrackerSteady).
+func (p *flyoverPainter) position(at time.Time) (route.Point, bool) {
+	if p.alts != nil {
+		return route.SteadyPositionAt(p.all, at, p.maxGap, route.TrackerSteady)
+	}
+	return route.PositionAt(p.all, at, p.maxGap)
 }
 
 // placeAt is place for pt h metres above sea level.

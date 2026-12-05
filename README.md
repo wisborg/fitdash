@@ -328,18 +328,20 @@ rising and coming down with them. That takes ten to twenty seconds each way, whi
 the video.
 
 A flight is flown over at its altitude, not along the ground under it. The aircraft and the
-route behind it are drawn at the height the file reports, so the aircraft holds its level
-over mountains rather than bobbing over every ridge, climbs away from the runway and comes
-down to the other. They are never drawn below the ground, which a tracker's altitude can be:
-it reports zero at the gate wherever the airport is, and a barometer's reading can sit a
-little low. A faint line hangs from the aircraft to the ground beneath it, which shows its
-height whenever the flight turns; flying straight away from the camera, the line lies along
-the route behind it. The camera still follows the ground under the aircraft. Its distance,
-when chosen, is far enough back to keep the aircraft in the picture: in a video of a minute
-or so that is the distance the pace asks for anyway, while a slower video, which would follow
-a cruise from closer than the aircraft is high, is followed from further back. A
-`--route-distance` given is kept, and the summary says how much of the flight it puts the
-aircraft above the top of the picture.
+route behind it are drawn at the height the file reports, so the aircraft holds its level over
+mountains rather than bobbing over every ridge, climbs away from the runway and comes down to
+the other. They are never drawn below the ground, which a tracker's altitude can be: it
+reports zero at the gate wherever the airport is, and a barometer's reading can sit a little
+low. The aircraft's position and altitude are averaged over a few seconds of reports: a
+tracker stamps each to the second, and drawn straight between them an aircraft surges along
+its track and up its climb wherever the video is slow enough to show each report. A faint line
+hangs from the aircraft to the ground beneath it, which shows its height whenever the flight
+turns; flying straight away from the camera, the line lies along the route behind it. The
+camera still follows the ground under the aircraft. Its distance, when chosen, is far enough
+back to keep the aircraft in the picture: in a video of a minute or so that is the distance
+the pace asks for anyway, while a slower video, which would follow a cruise from closer than
+the aircraft is high, is followed from further back. A `--route-distance` given is kept, and
+the summary says how much of the flight it puts the aircraft above the top of the picture.
 
 A flight's dashboard reads as a flight's. It is written in nautical miles, feet and knots
 unless `--units` says otherwise (a `--unit` still has the last word); the climb panel's gain
