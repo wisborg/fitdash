@@ -8,7 +8,7 @@ require (
 	github.com/spf13/pflag v1.0.5
 	github.com/wisborg/cobrakit v0.7.0
 	github.com/wisborg/fitactivity v0.24.1
-	github.com/wisborg/osmbase v0.49.0
+	github.com/wisborg/osmbase v0.49.1
 	github.com/wisborg/output v0.9.0
 	github.com/wisborg/secrets v0.1.0
 	golang.org/x/image v0.44.0
